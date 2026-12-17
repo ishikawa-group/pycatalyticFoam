@@ -1,0 +1,31 @@
+# Python / environments
+__pycache__/
+*.py[cod]
+*.so
+.venv
+.venv-*
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.DS_Store
+
+# 上流ソース（catalyticFoam / OpenFOAM-14）の参照用クローン。再取得手順は mlip-cfd の docs/pycatalyticfoam/design.md
+/reference/
+
+# 例題の計算出力（時刻ディレクトリ・VTK・ログ）。入力の 0/ と上流同梱の case_isat/0.01 は追跡する
+/tutorials/*/[1-9]*/
+/tutorials/*/0.[0-9]*/
+!/tutorials/case_isat/0.01/
+/tutorials/*/VTK/
+/tutorials/*/postProcessing/
+/tutorials/*/log.*
+/tutorials/*/CatalyticReactors
+/tutorials/*/processor*/
+/tutorials/sphere/constant/polyMesh/
+/tutorials/sphere/constant/extendedFeatureEdgeMesh/
+/runs/
+/_network_examples/
+*.forest

@@ -1,0 +1,28 @@
+# 上流 example/case（Rh 上の H2 酸化、2 次元流路）を case.yaml で書いたもの。
+# 実行：pycatalyticfoam run tutorials/python_api/case.yaml
+mechanism: ../case/kinetic/kinetics           # OpenSMOKE 前処理済み機構（mechanism.yaml も可）
+inert_species: N2
+mesh:
+  blockMeshDict: ../case/system/blockMeshDict
+initial:
+  temperature: 573.15
+  pressure: 101325
+  velocity: [0, 0, 0]
+  mass_fractions: {N2: 1.0}
+boundaries:
+  inlet:
+    type: inlet
+    velocity: [1.0, 0, 0]
+    temperature: 573.15
+    mass_fractions: {H2: 0.002985, O2: 0.011845, N2: 0.98517}
+  outlet: {type: outlet, pressure: 101325}
+  inertWall: {type: wall}
+  reactingWall: {type: catalytic_wall, alfa_catalyst: 10.0}
+physics:
+  heterogeneous_reactions: true
+  homogeneous_reactions: false
+  energy_equation: false
+time: {end_time: 0.5, delta_t: 1.0e-8, adjust_time_step: true, max_co: 0.05, write_interval: 0.01}
+ode: {rel_tolerance: 1.0e-7, abs_tolerance: 1.0e-12}
+solver: {pressure_corrector: of14}
+output: {directory: results, vtk: results/vtk}

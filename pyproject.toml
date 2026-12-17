@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pycatalyticfoam"
+version = "0.1.0"
+description = "PyTorch port of catalyticFoam: CFD of heterogeneous reacting flows with detailed microkinetics (OpenFOAM/OpenSMOKE++ re-implementation)"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "wakamiya0315" }]
+keywords = ["CFD", "catalysis", "microkinetics", "OpenFOAM", "PyTorch", "UBI-QEP"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "torch>=2.3",
+    "numpy>=1.24",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# 参照解（scipy の BDF/Radau）や疎行列直接法での検証に使う。実行には不要。
+test = ["pytest>=8", "scipy>=1.11"]
+# Cantera 形式 YAML の相互検証（Cantera 本体で同じ機構を評価して比較する）に使う。実行には不要。
+cantera = ["cantera>=3.1"]
+# 結果の表（Result.to_dataframe）に使う。
+analysis = ["pandas>=2.0"]
+viz = ["pyvista>=0.43", "matplotlib>=3.8"]
+network = ["networkx>=3", "matplotlib>=3.8"]
+mesh = ["gmsh>=4.11"]
+all = ["pycatalyticfoam[analysis,viz,network,mesh]"]
+dev = ["pytest>=8", "scipy>=1.11", "ruff>=0.6"]
+
+[project.scripts]
+pycatalyticfoam = "pycatalyticfoam.cli:main"
+
+[project.urls]
+Upstream = "https://github.com/multiscale-catalysis-polimi/catalyticFoam"
+
+[tool.hatch.build.targets.wheel]
+packages = [
+    "src/pyopenfoam",
+    "src/pyopensmoke",
+    "src/pyisat",
+    "src/pycatalyticfoam",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "slow: 数分以上かかる検証（例題の短時間実行など）",
+    "gpu: CUDA が必要",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"

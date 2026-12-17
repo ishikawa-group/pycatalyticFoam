@@ -1,0 +1,27 @@
+MATERIAL MAT-1
+
+SITE/PT_SURFACE/    SDEN/2.7063E-9/
+    PT(S)  H(S)  H2O(S)  OH(S)  O(S)
+END
+
+REACTIONS JOULES/MOLE MWON
+H2+2PT(S)=>2H(S)           0.046   0.0   0.0
+STICK
+COV /H(S) 0.0 -1.0 0.0/
+2H(S)=>H2+2PT(S)           3.7E+21  0.0  6.74E+04
+COV /H(S) 0.5 0.0 -6.0E+03/
+O2+2PT(S)=>2O(S)           0.07     0.0  0.0
+STICK
+MWOFF
+H(S)+O(S)<=>OH(S)+PT(S)    3.7E+21  0.0  1.15E+04
+H(S)+OH(S)<=>H2O(S)+PT(S)  3.7E+21  0.0  1.74E+04
+OH(S)+OH(S)<=>H2O(S)+O(S)  3.7E+21  0.0  4.82E+04
+H2O+PT(S)=>H2O(S)          0.75     0.0  0.0
+STICK
+H2O(S)=>H2O+PT(S)          1.0E+13  0.0  4.03E+04
+OH(S)=>OH+PT(S)            1.0E+13  0.0  1.928E+05
+FORD /OH(S) 0.8/
+H2+O(S)=>H2O(S)            1.0E+15  0.0  5.0E+04
+LANG /H2 2.0E+02 0.0 -1.0E+03 1.0/
+LANG /O2 5.0E+01 0.5 -2.0E+03 1.0/
+END
