@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pycatalyticfoam"
-version = "0.1.0"
+version = "0.2.0.dev0"
 description = "PyTorch port of catalyticFoam: CFD of heterogeneous reacting flows with detailed microkinetics (OpenFOAM/OpenSMOKE++ re-implementation)"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "wakamiya0315" }]
-keywords = ["CFD", "catalysis", "microkinetics", "OpenFOAM", "PyTorch", "UBI-QEP"]
+keywords = ["CFD", "catalysis", "microkinetics", "OpenFOAM", "PyTorch", "UBI-QEP", "fuel cell", "SOFC", "electrochemistry"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Intended Audience :: Science/Research",
@@ -49,6 +49,7 @@ packages = [
     "src/pyopensmoke",
     "src/pyisat",
     "src/pycatalyticfoam",
+    "src/pyopenfuelcell",
 ]
 
 [tool.pytest.ini_options]

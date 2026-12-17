@@ -17,8 +17,8 @@ import numpy as np
 
 from .foamfile import FoamDict, _format_from_header, _Lexer, _Parser, read_foam_file
 
-__all__ = ["HEX_FACES", "block_fv_mesh", "block_mesh", "polymesh_from_cell_shapes", "polymesh_from_gmsh",
-           "write_polymesh"]
+__all__ = ["HEX_FACES", "block_cell_zones", "block_fv_mesh", "block_mesh", "polymesh_from_cell_shapes",
+           "polymesh_from_gmsh", "write_cell_zones", "write_polymesh"]
 
 # OpenFOAM cellModel "hex" の面（外向き）
 HEX_FACES = [(0, 4, 7, 3), (1, 2, 6, 5), (0, 1, 5, 4), (3, 7, 6, 2), (0, 3, 2, 1), (4, 5, 6, 7)]
@@ -270,7 +270,7 @@ def block_mesh(dict_or_path: FoamDict | str | Path, merge_tol: float = 1e-6, *, 
 
     all_pts: list[np.ndarray] = []
     block_info = []
-    for bv, (ni, nj, nk), grading in blocks:
+    for bv, (ni, nj, nk), grading, _ in blocks:
         V = verts[list(bv)]
         lx, ly, lz = (_line_divide(n, g) for n, g in zip((ni, nj, nk), grading))
         # 三線形補間（直線の辺、方向ごとに同じ分割）
@@ -302,7 +302,7 @@ def block_mesh(dict_or_path: FoamDict | str | Path, merge_tol: float = 1e-6, *, 
     keys = np.round(raw / tol).astype(np.int64)
     aligned = False
     if len(blocks) == 1 and not arcs:
-        labels, counts, grading = blocks[0]
+        labels, counts, grading, _ = blocks[0]
         brick = verts[labels]
         edges = brick[[1, 3, 4]] - brick[0]
         # A regular axis-aligned brick needs no point-welding hash table.
@@ -341,7 +341,7 @@ def block_mesh(dict_or_path: FoamDict | str | Path, merge_tol: float = 1e-6, *, 
 
     # Classify whole block sides before expanding them into mesh faces.
     sides = {}
-    for b, (vertices, _, _) in enumerate(blocks):
+    for b, (vertices, _, _, _) in enumerate(blocks):
         for side, local in enumerate(HEX_FACES):
             key = tuple(sorted(vertices[k] for k in local))
             sides.setdefault(key, []).append((b, side))
@@ -377,7 +377,10 @@ def _search_near(seen, kk, x, pts, tol):
 
 
 def _parse_blocks(entries) -> list:
-    """``hex (0 1 2 3 4 5 6 7) (nx ny nz) simpleGrading (gx gy gz)`` の並びを解釈する。"""
+    """``hex (0 1 2 3 4 5 6 7) [zone] (nx ny nz) simpleGrading (gx gy gz)`` の並びを解釈する。
+
+    返り値の要素は ``(頂点 8 個, (nx, ny, nz), 拡大率 3 個, ゾーン名または None)``。
+    """
     blocks = []
     toks = list(entries)
     i = 0
@@ -386,8 +389,10 @@ def _parse_blocks(entries) -> list:
             raise NotImplementedError(f"block type {toks[i]} not supported")
         bv = [int(x) for x in np.asarray(toks[i + 1]).reshape(-1)]
         i += 2
+        zone = None
         if isinstance(toks[i], str) and not str(toks[i]).startswith("("):
-            i += 1  # ゾーン名
+            zone = str(toks[i])
+            i += 1
         n = [int(x) for x in np.asarray(toks[i]).reshape(-1)]
         i += 1
         gtype = str(toks[i])
@@ -395,8 +400,28 @@ def _parse_blocks(entries) -> list:
         i += 2
         if gtype != "simpleGrading" or g.size != 3:
             raise NotImplementedError("only simpleGrading with three uniform expansion ratios is supported")
-        blocks.append((bv, tuple(n), tuple(g)))
+        blocks.append((bv, tuple(n), tuple(g), zone))
     return blocks
+
+
+def block_cell_zones(dict_or_path: FoamDict | str | Path) -> dict[str, np.ndarray]:
+    """blockMeshDict のブロックに付けたゾーン名から、ゾーンごとのセル番号（昇順）を返す。
+
+    blockMesh のセル番号はブロックの順に連続する（``block_mesh`` も同じ）ので、ブロックの分割数だけで決まる。
+    同じ名前のブロックは 1 つのゾーンにまとめる。名前の無いブロックはどのゾーンにも入らない。
+    """
+    if isinstance(dict_or_path, (str, Path)):
+        _, d = read_foam_file(dict_or_path)
+    else:
+        d = dict_or_path
+    zones: dict[str, list[np.ndarray]] = {}
+    start = 0
+    for _, (ni, nj, nk), _, zone in _parse_blocks(d["blocks"]):
+        n = ni * nj * nk
+        if zone is not None:
+            zones.setdefault(zone, []).append(np.arange(start, start + n, dtype=np.int64))
+        start += n
+    return {name: np.concatenate(parts) for name, parts in zones.items()}
 
 
 def _parse_patches(d: FoamDict) -> list:
@@ -434,9 +459,9 @@ def _label_list(labels):
     return "\n".join("\n".join(map(str, labels[i:i + 32768].tolist())) for i in range(0, len(labels), 32768))
 
 
-def write_polymesh(case_dir: str | Path, points, faces, owner, neighbour, boundary) -> Path:
-    """``constant/polyMesh`` に ASCII で書く。"""
-    d = Path(case_dir) / "constant" / "polyMesh"
+def write_polymesh(case_dir: str | Path, points, faces, owner, neighbour, boundary, region: str | None = None) -> Path:
+    """``constant/polyMesh``（``region`` を与えると ``constant/<region>/polyMesh``）に ASCII で書く。"""
+    d = Path(case_dir) / "constant" / (f"{region}/polyMesh" if region else "polyMesh")
     d.mkdir(parents=True, exist_ok=True)
     note = (f'"nPoints:{len(points)}  nCells:{int(max(owner.max(), neighbour.max() if len(neighbour) else 0)) + 1}  '
             f'nFaces:{len(faces)}  nInternalFaces:{len(neighbour)}"')
@@ -454,11 +479,26 @@ def write_polymesh(case_dir: str | Path, points, faces, owner, neighbour, bounda
     return d
 
 
+def write_cell_zones(case_dir: str | Path, cell_zones: dict, region: str | None = None) -> Path:
+    """``constant/[region/]polyMesh/cellZones`` を ASCII で書く（ParaView・OpenFOAM の topoSet と同じ形式）。"""
+    d = Path(case_dir) / "constant" / (f"{region}/polyMesh" if region else "polyMesh")
+    d.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for name, cells in cell_zones.items():
+        labels = np.asarray(cells.cpu() if hasattr(cells, "cpu") else cells, dtype=np.int64)
+        entries.append(f"{name}\n{{\n    type cellZone;\ncellLabels      List<label> {len(labels)}\n(\n"
+                       f"{_label_list(labels)}\n)\n;\n}}")
+    _write_list(d / "cellZones", "regIOobject", "cellZones", "\n".join(entries), len(entries))
+    return d
+
+
 def _write_list(path: Path, cls: str, obj: str, body: str, n: int, note: str | None = None) -> None:
     head = ["FoamFile", "{", "    version     2.0;", "    format      ascii;", f"    class       {cls};"]
     if note:
         head.append(f"    note        {note};")
-    head += ['    location    "constant/polyMesh";', f"    object      {obj};", "}", ""]
+    parts = path.parent.parts
+    location = "/".join(parts[len(parts) - 1 - parts[::-1].index("constant"):]) if "constant" in parts else "constant/polyMesh"
+    head += [f'    location    "{location}";', f"    object      {obj};", "}", ""]
     path.write_text("\n".join(head) + f"\n{n}\n(\n{body}\n)\n")
 
 
@@ -468,5 +508,7 @@ def block_fv_mesh(dict_or_path: FoamDict | str | Path, device="cpu", dtype=None,
 
     from .mesh import FvMesh
 
+    zones = block_cell_zones(dict_or_path)
     points, faces, owner, neighbour, boundary = block_mesh(dict_or_path, merge_tol, compact=True)
-    return FvMesh(points, faces, owner, neighbour, boundary, device=device, dtype=dtype or torch.float64)
+    return FvMesh(points, faces, owner, neighbour, boundary, device=device, dtype=dtype or torch.float64,
+                  cell_zones=zones)

@@ -142,6 +142,7 @@ class FvMesh:
     - ``delta_coeffs (F,)``：1/|d| [1/m]（境界は面法線方向の距離）
     - ``nonorth_delta_coeffs (F,)``, ``nonorth_correction_vectors (F,3)``
     - ``patches``：``Patch`` のリスト（empty を含む）。``fv_patches`` は empty を除いたもの。
+    - ``cell_zones``：ゾーン名 → セル番号（昇順の long テンソル）。材料や触媒層の範囲を表す（OpenFOAM の cellZones）。
     """
 
     def __init__(
@@ -154,6 +155,7 @@ class FvMesh:
         device: str | torch.device = "cpu",
         dtype: torch.dtype = torch.float64,
         path: Path | None = None,
+        cell_zones: dict | None = None,
     ):
         self.path = path
         self.device = torch.device(device)
@@ -246,6 +248,14 @@ class FvMesh:
             self.fv_boundary_faces = torch.zeros(0, dtype=torch.long, device=self.device)
         # 2D 判定：empty パッチがあれば、その法線方向は解かない（OpenFOAM の solutionD）
         self.empty_directions = self._detect_empty_directions(nf)
+        self.cell_zones: dict[str, torch.Tensor] = {}
+        for name, cells in (cell_zones or {}).items():
+            ids = torch.as_tensor(np.asarray(cells.cpu() if isinstance(cells, torch.Tensor) else cells),
+                                  dtype=torch.long, device=self.device)
+            ids = torch.unique(ids)  # 昇順・重複なし
+            if len(ids) and (int(ids[0]) < 0 or int(ids[-1]) >= self.n_cells):
+                raise ValueError(f"cell zone {name!r} has a cell label outside 0..{self.n_cells - 1}")
+            self.cell_zones[str(name)] = ids
 
     # ------------------------------------------------------------------
     def _detect_empty_directions(self, nf: np.ndarray) -> list[int]:
@@ -286,7 +296,17 @@ class FvMesh:
             device=device or self.device,
             dtype=dtype or self.dtype,
             path=self.path,
+            cell_zones=self.cell_zones,
         )
+
+    def zone_mask(self, *names: str) -> torch.Tensor:
+        """指定したゾーンのどれかに入るセルを True にした (C,) の bool。"""
+        mask = torch.zeros(self.n_cells, dtype=torch.bool, device=self.device)
+        for name in names:
+            if name not in self.cell_zones:
+                raise KeyError(f"cell zone {name!r} not found; available: {sorted(self.cell_zones)}")
+            mask[self.cell_zones[name]] = True
+        return mask
 
     def summary(self) -> str:
         lines = [
@@ -295,6 +315,8 @@ class FvMesh:
         ]
         for p in self.patches:
             lines.append(f"  patch {p.name:<16} type={p.type:<10} faces={p.size}")
+        for name, cells in self.cell_zones.items():
+            lines.append(f"  cellZone {name:<13} cells={len(cells)}")
         return "\n".join(lines)
 
 
@@ -309,4 +331,10 @@ def read_polymesh(case_dir: str | Path, device="cpu", dtype=torch.float64, regio
     _, owner = read_foam_file(mesh_dir / "owner", list_type="label")
     _, neighbour = read_foam_file(mesh_dir / "neighbour", list_type="label")
     _, boundary = read_foam_file(mesh_dir / "boundary", list_type="boundary")
-    return FvMesh(points, faces, owner, neighbour, boundary, device=device, dtype=dtype, path=case_dir)
+    zones = None
+    if (mesh_dir / "cellZones").exists() or (mesh_dir / "cellZones.gz").exists():
+        # cellZones は boundary と同じ「名前 { … }」の並び。cellLabels は List<label>
+        _, entries = read_foam_file(mesh_dir / "cellZones", list_type="boundary")
+        zones = {name: np.asarray(d.get("cellLabels", []), dtype=np.int64).reshape(-1) for name, d in entries}
+    return FvMesh(points, faces, owner, neighbour, boundary, device=device, dtype=dtype, path=case_dir,
+                  cell_zones=zones)

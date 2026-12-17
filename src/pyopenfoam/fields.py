@@ -23,6 +23,7 @@ __all__ = [
     "PATCH_FIELD_TYPES",
     "PatchField",
     "VolField",
+    "make_field",
     "read_surface_scalar_field",
     "read_vol_field",
     "uniform_field",
@@ -567,3 +568,39 @@ def uniform_field(name: str, mesh: FvMesh, value, patch_type: str = "calculated"
             pf.value = internal[p.face_cells].clone()
             boundary.append(pf)
     return VolField(name, mesh, internal, boundary, dimensions)
+
+
+def make_field(name: str, mesh: FvMesh, value, boundary: dict | None = None,
+               default: dict | None = None, dimensions: Dimensions | None = None) -> VolField:
+    """値（スカラー・(C,) の配列・ベクトル）とパッチごとの境界条件の辞書から場を作る。
+
+    boundary はパッチ名 → 境界条件の指定（例 ``{"type": "fixedValue", "value": 0.0}``）。
+    指定の無いパッチは default（既定は ``zeroGradient``）。empty パッチは常に empty。
+    境界値は、``value`` を持つ指定はその値、他は隣接セルの値で始める。
+    """
+    v = torch.as_tensor(value, dtype=mesh.dtype, device=mesh.device)
+    if v.dim() == 0:
+        internal = torch.full((mesh.n_cells,), float(v), dtype=mesh.dtype, device=mesh.device)
+    elif v.dim() == 1 and v.shape[0] == mesh.n_cells:
+        internal = v.clone()
+    elif v.dim() == 1:
+        internal = v.reshape(1, -1).repeat(mesh.n_cells, 1)
+    else:
+        internal = v.clone()
+    ncmpt = 1 if internal.dim() == 1 else internal.shape[1]
+    boundary = boundary or {}
+    unknown = set(boundary) - {p.name for p in mesh.patches}
+    if unknown:
+        raise KeyError(f"boundary conditions given for unknown patches: {sorted(unknown)}")
+    default = default or {"type": "zeroGradient"}
+    out = []
+    for p in mesh.patches:
+        spec = dict(boundary.get(p.name, default))
+        pf = make_patch_field(p, mesh, ncmpt, spec)
+        if not p.is_empty and "value" not in spec:
+            pf.value = internal[p.face_cells].clone()
+        out.append(pf)
+    field = VolField(name, mesh, internal, out, dimensions)
+    field.correct_boundary_conditions()
+    return field
+

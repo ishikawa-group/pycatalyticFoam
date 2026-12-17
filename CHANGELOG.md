@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Add `pyopenfuelcell`, a PyTorch port of the openFuelCell2 planar examples: SOFC, SOEC, SOFC_surface,
+  SOFC_CO_H2, SOFC_X, HTPEMFC, HTPEMEC, PEMFC, PEMEC, PEMFC_surface, hydrogenPump, CHT and the LIB_DFN and LIB_NP
+  lithium-ion batteries. `pycatalyticfoam.FuelCell` and `pycatalyticfoam.Electrolyzer` load it on first use.
+  The defaults correct inconsistencies in the upstream inputs; the `upstream_*` solver arguments reproduce the
+  tutorial settings for comparison with openFuelCell2.
+- Add `pyopenfoam.linesolve`: PCG and BiCGStab for LDU matrices with separable and line preconditioners. On CUDA
+  the Krylov iterations replay as CUDA graphs (`cuda_graph=False` turns this off).
+- Add `pyopenfoam.subset` for region submeshes, cell zones in `FvMesh` and blockMesh, and `make_field`.
+
 ## 0.1.0
 
 - Initial release.
